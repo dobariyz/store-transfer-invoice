@@ -4442,36 +4442,22 @@ function buildSkuIndex(products) {
   return map;
 }
 
-function scoreNameMatch(query, name) {
-  const q = normalize(query);
-  const n = normalize(name);
-  if (q === n) return 100;
-  if (n.includes(q) || q.includes(n)) return 70;
-  const qWords = new Set(q.split(" ").filter(Boolean));
-  const nWords = new Set(n.split(" ").filter(Boolean));
-  let overlap = 0;
-  qWords.forEach(w => { if (nWords.has(w)) overlap++; });
-  return overlap > 0 ? 30 + overlap * 5 : 0;
-}
-
 function matchProduct(row, skuIndex, products) {
-  // Product name is the primary match key — it's what people actually remember.
+  // Only auto-select a product when its full name matches. Token overlap and
+  // substring matching can confuse similar products (for example cigarette
+  // brands that share "KS", "SMOOTH", or pack sizes).
   const nameRaw = row.productName ? String(row.productName).trim() : "";
   if (nameRaw) {
-    let best = null, bestScore = 0;
-    for (const p of products) {
-      const score = scoreNameMatch(nameRaw, p.name);
-      if (score > bestScore) { bestScore = score; best = p; }
-    }
-    if (best && bestScore >= 70) return { product: best, status: "matched", candidates: [best] };
-    if (best && bestScore >= 30) return { product: best, status: "fuzzy", candidates: [best] };
+    const exactMatches = products.filter(p => normalize(p.name) === normalize(nameRaw));
+    if (exactMatches.length === 1) return { product: exactMatches[0], status: "matched", candidates: exactMatches };
+    if (exactMatches.length > 1) return { product: null, status: "ambiguous", candidates: exactMatches };
   }
-  // SKU is only used as a fallback when the name didn't give a confident match —
-  // a mismatched or missing SKU should never block an otherwise-good name match.
+  // A SKU is safe to use as a fallback only when it identifies one product.
   const skuRaw = row.sku ? String(row.sku).trim() : "";
   if (skuRaw && skuIndex[skuRaw]) {
     const matches = skuIndex[skuRaw];
-    return { product: matches[0], status: matches.length > 1 ? "ambiguous" : "matched", candidates: matches };
+    if (matches.length === 1) return { product: matches[0], status: "matched", candidates: matches };
+    return { product: null, status: "ambiguous", candidates: matches };
   }
   return { product: null, status: "unmatched", candidates: [] };
 }
