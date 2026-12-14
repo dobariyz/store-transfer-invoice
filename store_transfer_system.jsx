@@ -4763,7 +4763,7 @@ function ProductPicker({ value, onSelect, onClose, products }) {
               onMouseLeave={e => e.currentTarget.style.background = "#fff"}
             >
               <div>
-                <div style={{ fontSize: 13, fontWeight: 500, fontFamily: "'Inter', sans-serif" }}>{p.name}</div>
+                <div style={{ maxWidth: 340, whiteSpace: "normal", overflowWrap: "anywhere", fontSize: 13, fontWeight: 500, fontFamily: "'Inter', sans-serif" }}>{p.name}</div>
                 <div style={{ fontSize: 11, color: "#999", fontFamily: "'IBM Plex Mono', monospace" }}>{p.sku} · {p.category}</div>
               </div>
               <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 12.5, fontWeight: 600 }}>{money(p.unitPrice)}</div>
@@ -4991,7 +4991,7 @@ function NewTransferView({ stores, products, onCreateTransfer, initialTransfer }
                   <tr key={r.id} style={{ borderTop: "1px solid #f0f1f4" }}>
                     <td style={{ padding: "8px 10px", color: "#999" }}>{r.rowNum}</td>
                     <td style={{ padding: "8px 10px", fontWeight: 500 }}>
-                      {r.product ? r.product.name : (r.inputName || r.sku || "—")}
+                      <span style={{ display: "inline-block", maxWidth: 300, whiteSpace: "normal", overflowWrap: "anywhere", verticalAlign: "middle" }}>{r.product ? r.product.name : (r.inputName || r.sku || "—")}</span>
                       {r.status !== "matched" && (
                         <button onClick={() => setPickerIndex(r.id)} style={{ ...ghostBtn, marginLeft: 8, padding: "1px 7px" }}>Fix match</button>
                       )}
@@ -5371,7 +5371,7 @@ function ReconcileView({ transfers, products, stores, onCreateTransfers }) {
                 {rows.map(r => (
                   <tr key={r.id} style={{ borderTop: "1px solid #f0f1f4", cursor: "pointer" }} onClick={() => setDetail(r)}>
                     <td style={{ padding: "10px" }}>{r.sku || "—"}</td>
-                    <td style={{ padding: "10px", fontWeight: 600 }}>{r.name || "—"}</td>
+                    <td style={{ padding: "10px", fontWeight: 600, maxWidth: 260, whiteSpace: "normal", overflowWrap: "anywhere" }}>{r.name || "—"}</td>
                     <td style={{ padding: "10px" }}>{r.from}</td>
                     <td style={{ padding: "10px" }}>{r.to}</td>
                     <td style={{ padding: "10px" }}>
@@ -5565,7 +5565,7 @@ function ProductsView({ products, onUpdateProduct }) {
             {filtered.slice(0, 300).map((p, i) => (
               <tr key={p.sku + i} style={{ borderTop: "1px solid #f0f1f4" }}>
                 <td style={{ padding: "6px 8px" }}><input value={p.sku} onChange={e => editProduct(p, { sku: e.target.value })} aria-label={`SKU for ${p.name}`} style={{ width: 104, padding: "4px 6px", border: "1px solid #ddd", borderRadius: 5, fontFamily: "'IBM Plex Mono', monospace", fontSize: 11.5 }} /></td>
-                <td style={{ padding: "6px 8px" }}><input value={p.name} onChange={e => editProduct(p, { name: e.target.value })} aria-label={`Name for ${p.sku}`} style={{ width: 210, padding: "4px 6px", border: "1px solid #ddd", borderRadius: 5, fontSize: 12 }} /></td>
+                <td style={{ padding: "6px 8px", minWidth: 260 }}><AutoGrowTextarea value={p.name} onChange={e => editProduct(p, { name: e.target.value })} aria-label={`Name for ${p.sku}`} style={{ width: "100%", minWidth: 230, padding: "5px 6px", border: "1px solid #ddd", borderRadius: 5, fontSize: 12 }} /></td>
                 <td style={{ padding: "6px 8px" }}><select value={p.category} onChange={e => editProduct(p, { category: e.target.value })} aria-label={`Category for ${p.name}`} style={{ padding: "4px 5px", border: "1px solid #ddd", borderRadius: 5, fontSize: 11.5 }}>{CATEGORY_OPTIONS.map(c => <option key={c} value={c}>{c}</option>)}</select></td>
                 <td style={{ padding: "6px 8px" }}><input type="number" min="0" step="0.01" value={p.unitPrice} onChange={e => editProduct(p, { unitPrice: Number(e.target.value) || 0 })} aria-label={`Price for ${p.name}`} style={{ width: 80, padding: "4px 6px", border: "1px solid #ddd", borderRadius: 5, fontFamily: "'IBM Plex Mono', monospace", fontSize: 11.5 }} /></td>
                 <td style={{ padding: "6px 8px" }}><select value={p.priceType || "Per Unit"} onChange={e => editProduct(p, { priceType: e.target.value })} aria-label={`Price type for ${p.name}`} style={{ padding: "4px 5px", border: "1px solid #ddd", borderRadius: 5, fontSize: 11.5 }}><option value="Per Unit">Per Unit</option><option value="Pack Price">Pack Price</option></select></td>
@@ -5591,6 +5591,33 @@ function blankProductRow() {
 function normalizePriceType(value) {
   const normalized = String(value || "").trim().toLowerCase();
   return normalized.includes("pack") ? "Pack Price" : "Per Unit";
+}
+
+function AutoGrowTextarea({ value, onChange, style, ...props }) {
+  const textareaRef = useRef(null);
+  useEffect(() => {
+    const textarea = textareaRef.current;
+    if (!textarea) return;
+    textarea.style.height = "auto";
+    textarea.style.height = `${textarea.scrollHeight}px`;
+  }, [value]);
+  return (
+    <textarea
+      ref={textareaRef}
+      value={value}
+      onChange={event => {
+        onChange(event);
+        event.currentTarget.style.height = "auto";
+        event.currentTarget.style.height = `${event.currentTarget.scrollHeight}px`;
+      }}
+      style={{
+        display: "block", boxSizing: "border-box", minHeight: 34,
+        lineHeight: 1.35, overflowY: "hidden", resize: "vertical",
+        whiteSpace: "pre-wrap", overflowWrap: "anywhere", ...style,
+      }}
+      {...props}
+    />
+  );
 }
 
 async function scanInvoiceWithAzure(file, model = "prebuilt-invoice") {
@@ -5793,8 +5820,8 @@ function AddProductsView({ products, onAddProducts }) {
                           style={{ width: 100, padding: "5px 7px", border: dup ? "1px solid #e8a33d" : "1px solid #ddd", borderRadius: 5, fontFamily: "'IBM Plex Mono', monospace", fontSize: 12 }} />
                       </td>
                       <td style={{ padding: "6px 8px" }}>
-                        <input value={r.name} onChange={e => updateManualRow(r.id, { name: e.target.value })} placeholder="Product name"
-                          style={{ width: 190, padding: "5px 7px", border: "1px solid #ddd", borderRadius: 5, fontSize: 12.5 }} />
+                        <AutoGrowTextarea value={r.name} onChange={e => updateManualRow(r.id, { name: e.target.value })} placeholder="Product name"
+                          style={{ width: 240, minWidth: 210, padding: "5px 7px", border: "1px solid #ddd", borderRadius: 5, fontSize: 12.5 }} />
                       </td>
                       <td style={{ padding: "6px 8px" }}>
                         <select value={r.category} onChange={e => updateManualRow(r.id, { category: e.target.value })}
@@ -5896,7 +5923,7 @@ function AddProductsView({ products, onAddProducts }) {
                           <input type="checkbox" checked={r.include} disabled={!r.valid} onChange={() => toggleInclude(r.id)} />
                         </td>
                         <td style={{ padding: "7px 10px", fontFamily: "'IBM Plex Mono', monospace", color: "#666" }}><input value={r.sku} onChange={e => updateBulkRow(r.id, { sku: e.target.value })} aria-label={`SKU for ${r.name}`} style={{ width: 125, padding: 5, border: "1px solid #ddd", borderRadius: 5 }} /></td>
-                        <td style={{ padding: "7px 10px", fontWeight: 500 }}><input value={r.name} onChange={e => updateBulkRow(r.id, { name: e.target.value })} aria-label="Product name" style={{ width: 420, maxWidth: "40vw", padding: 5, border: "1px solid #ddd", borderRadius: 5 }} /></td>
+                        <td style={{ padding: "7px 10px", fontWeight: 500, minWidth: 360 }}><AutoGrowTextarea value={r.name} onChange={e => updateBulkRow(r.id, { name: e.target.value })} aria-label="Product name" style={{ width: "min(520px, 42vw)", minWidth: 300, padding: 5, border: "1px solid #ddd", borderRadius: 5, fontSize: 12.5 }} /></td>
                         <td style={{ padding: "7px 10px" }}>{r.category ? <CategoryBadge category={r.category} /> : "—"}</td>
                         <td style={{ padding: "7px 10px" }}><input type="number" min="0" step="0.01" value={Number.isFinite(Number(r.unitPrice)) ? r.unitPrice : ""} onChange={e => updateBulkRow(r.id, { unitPrice: e.target.value })} aria-label={`Price for ${r.name}`} style={{ width: 95, padding: 5, border: "1px solid #ddd", borderRadius: 5 }} /></td>
                         <td style={{ padding: "7px 10px" }}><select value={r.priceType} onChange={e => updateBulkRow(r.id, { priceType: e.target.value })} aria-label={`Price type for ${r.name}`} style={{ padding: 5, border: "1px solid #ddd", borderRadius: 5 }}><option value="Per Unit">Unit</option><option value="Pack Price">Pack</option></select></td>
@@ -5961,7 +5988,7 @@ function AddProductsView({ products, onAddProducts }) {
                   <tbody>{invoiceRows.map(r => <tr key={r.id} style={{ borderTop: "1px solid #f0f1f4" }}>
                     <td style={{ padding: 7 }}><input type="checkbox" checked={r.include} disabled={!r.valid} onChange={() => updateInvoiceRow(r.id, { include: !r.include })} /></td>
                     <td style={{ padding: 7 }}><input value={r.sku} onChange={e => updateInvoiceRow(r.id, { sku: e.target.value })} style={{ width: 125, padding: 5 }} /></td>
-                    <td style={{ padding: 7 }}><input value={r.name} onChange={e => updateInvoiceRow(r.id, { name: e.target.value, valid: !!e.target.value && !isNaN(Number(r.unitPrice)) })} style={{ width: 240, padding: 5 }} /></td>
+                    <td style={{ padding: 7, minWidth: 280 }}><AutoGrowTextarea value={r.name} onChange={e => updateInvoiceRow(r.id, { name: e.target.value, valid: !!e.target.value && !isNaN(Number(r.unitPrice)) })} aria-label="Invoice product name" style={{ width: 300, minWidth: 260, padding: 5, border: "1px solid #ddd", borderRadius: 5, fontSize: 12.5 }} /></td>
                     <td style={{ padding: 7 }}><select value={r.category} onChange={e => updateInvoiceRow(r.id, { category: e.target.value })} style={{ padding: 5 }}>{CATEGORY_OPTIONS.map(c => <option key={c}>{c}</option>)}</select></td>
                     <td style={{ padding: 7 }}><input type="number" step="0.01" value={isNaN(r.unitPrice) ? "" : r.unitPrice} onChange={e => updateInvoiceRow(r.id, { unitPrice: e.target.value, valid: !!r.name && e.target.value !== "" && !isNaN(Number(e.target.value)) })} style={{ width: 90, padding: 5 }} /></td>
                     <td style={{ padding: 7 }}><input type="number" min="1" value={r.packQty} onChange={e => updateInvoiceRow(r.id, { packQty: e.target.value })} style={{ width: 60, padding: 5 }} /></td>
@@ -6027,7 +6054,7 @@ function InvoiceToExcelView() {
       <div style={{ border: "1px solid #e8e9ee", borderRadius: 10, overflow: "hidden", marginBottom: 16 }}><table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12.5 }}>
         <thead><tr style={{ background: "#f8f8fa", textAlign: "left" }}>{["Product Name", "Price"].map(h => <th key={h} style={{ padding: "8px 10px", color: "#6b7080", fontSize: 11, textTransform: "uppercase" }}>{h}</th>)}</tr></thead>
         <tbody>{rows.map(r => <tr key={r.id} style={{ borderTop: "1px solid #f0f1f4" }}>
-          <td style={{ padding: 7 }}><input value={r.name} onChange={e => updateRow(r.id, { name: e.target.value })} style={{ width: "90%", padding: 6 }} /></td>
+          <td style={{ padding: 7, minWidth: 320 }}><AutoGrowTextarea value={r.name} onChange={e => updateRow(r.id, { name: e.target.value })} aria-label="Invoice product name" style={{ width: "min(720px, 90%)", minWidth: 300, padding: 6, border: "1px solid #ddd", borderRadius: 5, fontSize: 13 }} /></td>
           <td style={{ padding: 7 }}><input type="number" min="0" step="0.01" value={Number.isFinite(Number(r.price)) ? r.price : ""} onChange={e => updateRow(r.id, { price: e.target.value })} style={{ width: 120, padding: 6 }} /></td>
         </tr>)}</tbody>
       </table></div>
