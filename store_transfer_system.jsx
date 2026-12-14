@@ -4,7 +4,7 @@ import { createClient } from '@supabase/supabase-js';
 import {
   Upload, Package, History, LayoutDashboard, Printer, AlertTriangle,
   CheckCircle2, Search, ArrowRightLeft, X, Trash2, ChevronRight,
-  FileSpreadsheet, PlusCircle, Building2, Download, ListPlus, Pencil
+  FileSpreadsheet, PlusCircle, Building2, Download, ListPlus, Pencil, Camera
   , ScanLine
 } from "lucide-react";
 
@@ -5617,6 +5617,7 @@ function AddProductsView({ products, onAddProducts }) {
   const [invoiceRows, setInvoiceRows] = useState([]);
   const [invoiceProgress, setInvoiceProgress] = useState("");
   const fileInputRef = useRef(null);
+  const cameraInputRef = useRef(null);
   const existingSkus = useMemo(() => new Set(products.map(p => p.sku)), [products]);
 
   const updateManualRow = (id, patch) => setManualRows(rs => rs.map(r => r.id === id ? { ...r, ...patch } : r));
@@ -5923,9 +5924,20 @@ function AddProductsView({ products, onAddProducts }) {
             <div onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); if (e.dataTransfer.files[0]) handleInvoiceFile(e.dataTransfer.files[0]); }} onClick={() => fileInputRef.current?.click()}
               style={{ border: "2px dashed #d8dbe3", borderRadius: 12, padding: "44px 20px", textAlign: "center", cursor: "pointer", background: "#fbfbfc" }}>
               <FileSpreadsheet size={26} color="#a3a8b8" style={{ marginBottom: 10 }} />
-              <div style={{ fontWeight: 600, fontSize: 14.5, color: "#3a3f4c" }}>Drop a supplier invoice here, or click to browse</div>
-              <div style={{ fontSize: 12, color: "#9aa0ae", marginTop: 5 }}>PDF, JPG, or PNG — extracted rows must be reviewed before saving</div>
-              <input ref={fileInputRef} type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" style={{ display: "none" }} onChange={e => e.target.files[0] && handleInvoiceFile(e.target.files[0])} />
+              <div style={{ fontWeight: 600, fontSize: 14.5, color: "#3a3f4c" }}>Add products from a supplier invoice</div>
+              <div style={{ fontSize: 12, color: "#9aa0ae", marginTop: 5 }}>Take a photo or upload a PDF/image. Review the extracted rows before saving.</div>
+              <div style={{ display: "flex", justifyContent: "center", gap: 8, marginTop: 16 }}>
+                <button type="button" onClick={e => { e.stopPropagation(); cameraInputRef.current?.click(); }}
+                  style={{ ...ghostBtn, display: "inline-flex", alignItems: "center", gap: 7, padding: "9px 14px" }}>
+                  <Camera size={15} /> Take Photo
+                </button>
+                <button type="button" onClick={e => { e.stopPropagation(); fileInputRef.current?.click(); }}
+                  style={{ ...ghostBtn, display: "inline-flex", alignItems: "center", gap: 7, padding: "9px 14px" }}>
+                  <Upload size={15} /> Upload File
+                </button>
+              </div>
+              <input ref={fileInputRef} type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" style={{ display: "none" }} onChange={e => { const file = e.target.files?.[0]; if (file) handleInvoiceFile(file); e.target.value = ""; }} />
+              <input ref={cameraInputRef} type="file" accept="image/*" capture="environment" style={{ display: "none" }} onChange={e => { const file = e.target.files?.[0]; if (file) handleInvoiceFile(file); e.target.value = ""; }} />
             </div>
           ) : (
             <>
