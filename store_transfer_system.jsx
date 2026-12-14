@@ -5593,17 +5593,27 @@ function normalizePriceType(value) {
   return normalized.includes("pack") ? "Pack Price" : "Per Unit";
 }
 
-function parseInvoiceText(text, existingSkus) {
-  return text.split(/\r?\n/).map(line => line.replace(/\s+/g, " ").trim()).filter(Boolean).map(line => {
-    const priceMatches = [...line.matchAll(/\$?\d{1,6}(?:,\d{3})*(?:\.\d{2})/g)].map(m => Number(m[0].replace(/[$,]/g, "")));
-    const skuMatch = line.match(/\b[A-Z0-9][A-Z0-9/_-]{2,}\b/);
-    const qtyMatch = line.match(/(?:qty|quantity|x)\s*[:#]?\s*(\d+)/i);
-    const price = priceMatches.length ? priceMatches[priceMatches.length - 1] : NaN;
-    const sku = skuMatch ? skuMatch[0] : "";
-    const name = line.replace(sku, "").replace(/(?:qty|quantity|x)\s*[:#]?\s*\d+/i, "").replace(/\$?\d{1,6}(?:,\d{3})*(?:\.\d{2})/g, "").replace(/[|;,]+/g, " ").trim();
-    const valid = !!name && !isNaN(price) && !/^(subtotal|total|tax|hst|invoice|date|supplier|payment)/i.test(name);
-    return { id: uid(), sku, name, category: "Other", unitPrice: price, priceType: "Per Unit", packQty: 1, qty: qtyMatch ? Number(qtyMatch[1]) : 1, valid, isDuplicate: existingSkus.has(sku), include: valid && !existingSkus.has(sku), needsReview: true };
-  }).filter(r => r.name || r.sku);
+async function scanInvoiceWithAzure(file, model = "prebuilt-invoice") {
+  if (file.size > 4 * 1024 * 1024) throw new Error("Invoice images and PDFs must be 4 MB or smaller.");
+  const mimeType = file.type || ({
+    pdf: "application/pdf", jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png",
+  }[file.name.split(".").pop()?.toLowerCase()] || "");
+  if (!["application/pdf", "image/jpeg", "image/png"].includes(mimeType)) {
+    throw new Error("Use a PDF, JPG, or PNG image. HEIC photos need to be converted to JPG first.");
+  }
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  let binary = "";
+  for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
+  }
+  const response = await fetch("/api/invoice-scan", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ fileName: file.name, mimeType, base64: btoa(binary), model }),
+  });
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error || "Azure Document Intelligence could not analyze this file.");
+  return result.items || [];
 }
 
 function AddProductsView({ products, onAddProducts }) {
@@ -5619,6 +5629,7 @@ function AddProductsView({ products, onAddProducts }) {
   const fileInputRef = useRef(null);
   const cameraInputRef = useRef(null);
   const existingSkus = useMemo(() => new Set(products.map(p => p.sku)), [products]);
+  const existingNames = useMemo(() => new Set(products.map(p => normalize(p.name))), [products]);
 
   const updateManualRow = (id, patch) => setManualRows(rs => rs.map(r => r.id === id ? { ...r, ...patch } : r));
   const removeManualRow = (id) => setManualRows(rs => rs.filter(r => r.id !== id));
@@ -5680,30 +5691,25 @@ function AddProductsView({ products, onAddProducts }) {
   };
 
   const handleInvoiceFile = async (file) => {
-    setError(""); setFileName(file.name); setSavedCount(null); setInvoiceProgress("Reading invoice...");
+    setError(""); setFileName(file.name); setSavedCount(null); setInvoiceProgress("Analyzing invoice with Azure Document Intelligence...");
     try {
-      let text = "";
-      if (file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf")) {
-        const pdfjs = await import("pdfjs-dist/build/pdf.mjs");
-        const pdf = await pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()), disableWorker: true }).promise;
-        for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber++) {
-          const page = await pdf.getPage(pageNumber);
-          const content = await page.getTextContent();
-          text += content.items.map(item => item.str).join(" ") + "\n";
-        }
-      } else {
-        const { createWorker } = await import("tesseract.js");
-        const worker = await createWorker("eng", 1, { logger: message => { if (message.status) setInvoiceProgress(`${message.status} ${Math.round((message.progress || 0) * 100)}%`); } });
-        const result = await worker.recognize(file);
-        text = result.data.text;
-        await worker.terminate();
-      }
-      const parsed = parseInvoiceText(text, existingSkus);
+      const items = await scanInvoiceWithAzure(file);
+      const parsed = items.map(item => {
+        const name = String(item.name || "").trim();
+        const unitPrice = Number(item.price);
+        const valid = !!name && Number.isFinite(unitPrice) && unitPrice >= 0;
+        const isDuplicate = existingNames.has(normalize(name));
+        return {
+          id: uid(), sku: "", name, category: "Other", unitPrice,
+          priceType: "Per Unit", packQty: 1, valid, isDuplicate,
+          include: valid && !isDuplicate, needsReview: true,
+        };
+      }).filter(row => row.name);
       if (!parsed.length) throw new Error("No product-like rows were found.");
-      setInvoiceRows(parsed); setInvoiceProgress(`Found ${parsed.length} possible product row${parsed.length === 1 ? "" : "s"}. Review before importing.`);
+      setInvoiceRows(parsed); setInvoiceProgress(`Azure found ${parsed.length} possible product row${parsed.length === 1 ? "" : "s"}. Review before importing.`);
     } catch (e) {
       console.error(e);
-      setError("Could not extract product rows. Try a clearer image or a PDF with selectable text.");
+      setError(e.message || "Azure could not extract product rows. Try a clearer image or PDF.");
       setInvoiceProgress("");
     }
   };
@@ -5921,11 +5927,11 @@ function AddProductsView({ products, onAddProducts }) {
       {mode === "invoice" && (
         <>
           {invoiceRows.length === 0 ? (
-            <div onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); if (e.dataTransfer.files[0]) handleInvoiceFile(e.dataTransfer.files[0]); }} onClick={() => fileInputRef.current?.click()}
+      <div onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); if (e.dataTransfer.files[0]) handleInvoiceFile(e.dataTransfer.files[0]); }} onClick={() => fileInputRef.current?.click()}
               style={{ border: "2px dashed #d8dbe3", borderRadius: 12, padding: "44px 20px", textAlign: "center", cursor: "pointer", background: "#fbfbfc" }}>
               <FileSpreadsheet size={26} color="#a3a8b8" style={{ marginBottom: 10 }} />
               <div style={{ fontWeight: 600, fontSize: 14.5, color: "#3a3f4c" }}>Add products from a supplier invoice</div>
-              <div style={{ fontSize: 12, color: "#9aa0ae", marginTop: 5 }}>Take a photo or upload a PDF/image. Review the extracted rows before saving.</div>
+              <div style={{ fontSize: 12, color: "#9aa0ae", marginTop: 5 }}>Azure Document Intelligence scans the photo or PDF. Review the extracted rows before saving.</div>
               <div style={{ display: "flex", justifyContent: "center", gap: 8, marginTop: 16 }}>
                 <button type="button" onClick={e => { e.stopPropagation(); cameraInputRef.current?.click(); }}
                   style={{ ...ghostBtn, display: "inline-flex", alignItems: "center", gap: 7, padding: "9px 14px" }}>
@@ -5986,18 +5992,9 @@ function InvoiceToExcelView() {
   const readInvoice = async (file) => {
     setError(""); setRows([]); setFileName(file.name); setProgress("Reading invoice...");
     try {
-      const buffer = await file.arrayBuffer();
-      let binary = "";
-      const bytes = new Uint8Array(buffer);
-      for (let offset = 0; offset < bytes.length; offset += 0x8000) binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
       setProgress("Analyzing invoice with Azure...");
-      const response = await fetch("/api/invoice-scan", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ fileName: file.name, mimeType: file.type, base64: btoa(binary), model }),
-      });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || "Azure could not analyze this file.");
-      const parsed = (result.items || []).map(r => ({ id: uid(), name: String(r.name || ""), price: Number(r.price) })).filter(r => r.name && Number.isFinite(r.price));
+      const items = await scanInvoiceWithAzure(file, model);
+      const parsed = items.map(r => ({ id: uid(), name: String(r.name || ""), price: Number(r.price) })).filter(r => r.name && Number.isFinite(r.price));
       if (!parsed.length) throw new Error("No product rows found");
       setRows(parsed); setProgress(`Azure found ${parsed.length} possible product row${parsed.length === 1 ? "" : "s"}. Review the names and prices before exporting.`);
     } catch (e) {
